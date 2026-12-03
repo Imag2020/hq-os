@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr" data-hq-wui><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{% block title %}Holding{% endblock %} · HQ-OS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="/static/style.css"><script src="/static/htmx.min.js"></script></head>
+<body data-hq-wui>
+<header class="top"><div class="top-in">
+<a class="brand" href="/"><i></i>HQ · Holding</a>
+<nav class="nav">
+ <a href="/" {% if nav == 'board' %}class="on"{% endif %}>Conseil</a>
+ <a href="/decisions" {% if nav == 'decisions' %}class="on"{% endif %}>Arbitrages{% if badges.decisions %}<span class="count">{{ badges.decisions }}</span>{% endif %}</a>
+ <a href="/chat" {% if nav == 'chat' %}class="on"{% endif %}>Chief of Staff</a>
+ <a href="/threads" {% if nav == 'threads' %}class="on"{% endif %}>Concertations{% if badges.threads %}<span class="count">{{ badges.threads }}</span>{% endif %}</a>
+ <a href="/resources" {% if nav == 'resources' %}class="on"{% endif %}>Ressources</a>
+ <a href="/library" {% if nav == 'library' %}class="on"{% endif %}>Bibliothèque</a>
+ <a href="/system" {% if nav == 'system' %}class="on"{% endif %}>Système</a>
+</nav>
+<a class="btn primary" href="/new">+ Nouvelle société</a>
+</div></header>
+<main>{% block main %}{% endblock %}</main>
+<dialog id="doc" class="doc"><div class="doc-bar"><b id="doc-title">Document</b><form method="dialog"><button class="ghost" aria-label="Fermer">Fermer ✕</button></form></div><div id="doc-body">…</div></dialog>
+<script>function openDoc(pid, path){const d=document.getElementById('doc');document.getElementById('doc-title').textContent=path.split('/').pop();document.getElementById('doc-body').innerHTML='Chargement…';d.showModal();
+htmx.ajax('GET','/p/'+pid+'/doc?path='+encodeURIComponent(path),{target:'#doc-body',swap:'innerHTML'});}
+// chat auto-refresh: paused while the CEO has a draft in the box or reads older messages (scrolled down)
+function chatLive(tid){const t=document.getElementById(tid),l=document.querySelector('#log .chat'),st=document.getElementById('live-state');
+const why=t&&t.value.trim()?'saisie en cours':(l&&l.scrollTop>40?'lecture':'');
+if(st)st.textContent=why?'⏸ actualisation en pause ('+why+')':'';return !why;}
+document.addEventListener('click',e=>{const d=document.getElementById('doc');if(e.target===d)d.close();});</script>
+</body></html>

@@ -1,0 +1,7 @@
+.env
+var/
+target/
+__pycache__/
+*.pyc
+projects/
+hq.toml

@@ -1,0 +1,102 @@
+# HQ-OS — configuration for a fresh machine (copy to ~/hqos/hq.toml and adapt). CEO-owned: agents never edit it.
+# Secrets never go here: they live in ~/hqos/.env (DEEPSEEK_API_KEY=..., MCP_DESKTOP_TOKEN=...).
+
+[server]
+bind = "127.0.0.1:9100"          # kernel: API + /login + /rescue + WUI proxy (put nginx/TLS in front, never expose directly)
+gateway_bind = "127.0.0.1:9200"  # LLM gateway: sessions only, never exposed
+timezone = "Europe/Paris"
+
+[paths]
+root = "/home/CHANGE_ME/hqos"
+
+[sessions]
+run_as = ""
+max_parallel = 4                 # total sessions at once (local slots are probed live from /props)
+inactivity_s = 600
+kill_grace_s = 60
+max_handoff_rejects = 5
+
+[runtime]
+pi_bin = "/usr/local/bin/pi"     # `which pi` after `npm i -g @earendil-works/pi-coding-agent`
+
+# Local llama.cpp server(s). Only base_url is required: slots, context per slot, loaded model and vision
+# (modalities.vision, i.e. a model started with --mmproj) are read live from <base>/props.
+[models.local]
+base_url = "http://127.0.0.1:8080/v1"
+tokenize_url = "http://127.0.0.1:8080/tokenize"
+
+# A second local server serves the same `local` route:
+# [models.local2]
+# base_url = "http://127.0.0.1:8081/v1"
+# group = "local"
+
+# Paid models (optional): unblock after failures, rescue of a cut session, `hq consult`.
+[models.ds_flash]
+base_url = "https://api.deepseek.com/v1"
+model = "deepseek-v4-flash"
+ctx = 1000000
+ctx_cap = 64000
+key_env = "DEEPSEEK_API_KEY"
+price_in = 0.30
+price_cached = 0.006
+price_out = 1.20
+reasoning = true
+
+[models.ds_pro]
+base_url = "https://api.deepseek.com/v1"
+model = "deepseek-v4-pro"
+ctx = 1000000
+ctx_cap = 64000
+key_env = "DEEPSEEK_API_KEY"
+price_in = 1.32
+price_cached = 0.044
+price_out = 3.96
+reasoning = true
+# vision = true                  # only for a model that really reads images (needed by `hq consult --image`)
+
+[resources]
+ds_flash = 2                     # parallel calls per paid resource (local ones are probed)
+ds_pro = 2
+
+[budget]
+usd_per_day_total = 1.00         # holding cap, enforced by the gateway
+
+[peak_windows]
+# ds_flash = ["09:00-12:00@Asia/Shanghai", "14:00-18:00@Asia/Shanghai"]
+
+[context]
+soft_ratio = 0.80
+hard_ratio = 0.93
+brief_max_tokens = 8000
+handoff_max_tokens = 1200
+
+# Shared desktop (mcp-desktop: Chrome + noVNC + ask_human). Opt-in per project: policy `mcp: [desktop]`.
+# [mcp.desktop]
+# url = "http://127.0.0.1:8000/mcp"
+# token_env = "MCP_DESKTOP_TOKEN"
+# description = "Shared Chrome desktop: open, observe, act, scroll, read, screenshot, ask_human"
+# vision_tools = ["screenshot"]  # hidden for sessions whose model has no vision
+# human_url = "https://CHANGE_ME/vnc.html"   # shown in the WUI when the agent waits for you
+# exclusive = true               # one session at a time on the desktop (default)
+
+[notify]
+digest_at = "off"
+
+# Nightly database maintenance (defaults shown): integrity check, backup, archive, alerts. at = "off" disables it.
+[maintenance]
+at = "03:30"
+keep_online_days = 60            # older technical rows → var/archive/YYYY-MM.db (minimum 31)
+backups = 7                      # daily copies in var/backup
+db_max_mb = 1000                 # alert above
+disk_min_free_gb = 10            # alert below
+
+# CEO-owned files restored when changed outside the kernel (docs/PHASE-14.md); default true
+# [guard]
+# enabled = true
+
+# Always-on growth (docs/PHASE-15.md): off unless enabled
+# [growth]
+# study = true
+# study_per_day = 4
+# study_every_min = 90
+# dream_at = "01:00"

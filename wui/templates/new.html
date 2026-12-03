@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block title %}Nouvelle société{% endblock %}
+{% block main %}<div class="head"><div><h1>Nouvelle société</h1><div class="sub">Le noyau valide la charte, les jalons et la policy, crée l’équipe (chef de projet, contrôle qualité, mémoire + exécutants) et lance le premier planning.</div></div></div>
+<div class="row">{% for x in t.templates %}<a class="btn {{ 'primary' if cur and x.name == cur.name else 'ghost' }}" href="?template={{ x.name }}">{{ x.name }}</a>{% endfor %}</div>
+{% if cur %}<p class="mut">{{ cur.about }}</p>
+<form method="post" action="/new" class="panel form"><input type="hidden" name="template" value="{{ cur.name }}">
+<label>Identifiant<input name="slug" id="n-slug" required pattern="[a-z][a-z0-9\-]{0,30}" placeholder="veille-physical-ai"></label>
+<label>Nom<input name="name" id="n-name" placeholder="Veille physical AI"></label>
+<label class="full"><span>Charte — markdown (la section <code>## Mission</code> entre dans chaque brief, 600 tokens max ; remplacez les <code>(CEO: …)</code>)</span><textarea name="charter" id="n-charter" rows="18">{{ cur.charter }}</textarea></label>
+<label class="full"><span>Jalons — markdown (<code>## titre</code>, <code>goal:</code>, <code>checks:</code>)</span><textarea name="milestones" id="n-ms" rows="8">{{ cur.milestones }}</textarea></label>
+<label>Priorité<select name="priority" id="n-prio">{% for i in range(1, 6) %}<option {% if i == 3 %}selected{% endif %}>{{ i }}</option>{% endfor %}</select></label>
+<label>Budget par jour (USD)<input name="budget" id="n-budget" type="number" step="0.05" min="0" value="0.5"></label>
+<label>Ressources<input name="resources" id="n-res" placeholder="desktop" list="res"></label><datalist id="res">{% for r in t.resources %}<option>{{ r }}</option>{% endfor %}</datalist>
+<label>Modèles des exécutants<input name="executor" id="n-exec" placeholder="local, ds_flash"><small>disponibles : {{ t.models|join(', ') }}</small></label>
+<label>Runtime<select name="runtime" id="n-rt"><option>pi</option><option>script</option></select></label>
+<label class="full"><span>Exécutants en plus (une ligne <code>nom: spécialité</code>) · fournis par le modèle : {{ cur.agents|join(', ') or 'aucun' }}</span><textarea name="agents" id="n-agents" rows="3"></textarea></label>
+<div class="full"><button class="primary">Créer la société</button></div></form>{% endif %}
+{% endblock %}

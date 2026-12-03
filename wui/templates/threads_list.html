@@ -1,0 +1,10 @@
+{% set list = p.threads if p is defined and p.threads is defined else th.threads %}
+<section class="panel"><h2>Concertations</h2><div class="list">{% for t in list %}<details {% if t.status != 'closed' %}open{% endif %}><summary><span class="pill {{ t.status }}">{{ {'open': 'positions en cours', 'synthesizing': 'synthèse', 'closed': 'close'}[t.status] }}</span> #{{ t.id }} {{ t.question }} <small class="mut">· {{ t.project_id }} · {{ t.posts|length }}/{{ (t.participants|fromjson)|length }} positions · échéance {{ t.deadline|short }}</small></summary>
+<div style="display:flex;flex-direction:column;gap:.7rem;margin:.7rem 0 .3rem 1rem">
+{% if t.synthesis %}<div class="digest">{{ t.synthesis.synthesis }}{% if t.synthesis.disagreements %}
+
+Désaccords : {{ t.synthesis.disagreements|join(' · ') }}{% endif %}{% for d in t.synthesis.directives or [] %}
+→ directive {{ d.to }} : {{ d.body }}{% endfor %}{% for k in t.synthesis.tasks or [] %}
+→ tâche {{ k.project }} : {{ k.title }}{% endfor %}</div>{% endif %}
+{% for x in t.posts %}<div><small class="role" style="color: var(--brass)">{{ x.agent_id }}</small><div style="white-space:pre-wrap">{{ x.body }}</div></div>{% endfor %}
+</div></details>{% else %}<div class="empty">Aucune concertation.</div>{% endfor %}</div></section>

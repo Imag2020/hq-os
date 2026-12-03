@@ -1,0 +1,67 @@
+{% extends "base.html" %}{% block title %}Conseil{% endblock %}
+{% block main %}
+<div class="head"><div><h1>Conseil d’administration</h1><div class="sub">{{ pf.projects|selectattr('project.status', 'ne', 'archived')|list|length }} sociétés actives · arbitrages, ressources, consommation</div></div>
+<div class="actions">{% if pf.paused %}<span class="pill paused">Pause globale</span>{% endif %}
+<form method="post" action="/system/pause" class="inline"><input type="hidden" name="action" value="{{ 'resume' if pf.paused else 'pause' }}"><button class="ghost">{{ 'Tout reprendre' if pf.paused else 'Tout mettre en pause' }}</button></form></div></div>
+
+{% set used = pf.spent / pf.cap * 100 if pf.cap else 0 %}
+<section class="kpis">
+ <div class="kpi"><span class="label">Consommation du jour · <a href="/resources">crédits →</a></span><span class="value">{{ pf.spent|money }} <small>/ ${{ '%.2f'|format(pf.cap) }}</small></span>
+  <div class="meter {{ 'over' if used >= 100 else ('hot' if used >= 75 else '') }}"><b style="width: {{ [used, 100]|min }}%"></b></div></div>
+ <div class="kpi"><span class="label">7 derniers jours</span>
+  {% set mx = (pf.days|map(attribute='usd')|max) if pf.days else 0 %}
+  <svg class="spark" viewBox="0 0 140 26" preserveAspectRatio="none" role="img" aria-label="dépense par jour">
+   <line class="grid" x1="0" y1="25.5" x2="140" y2="25.5"/>{% for d in pf.days %}<rect x="{{ loop.index0 * 20 + 2 }}" y="{{ 25 - (d.usd / mx * 23 if mx else 0) }}" width="14" height="{{ (d.usd / mx * 23 if mx else 0) + 0.5 }}"><title>{{ d.day }} : ${{ d.usd }}</title></rect>{% endfor %}</svg>
+  <small class="mut num">{{ '$%.3f'|format(pf.days|sum(attribute='usd')) }} sur 7 j</small></div>
+ <div class="kpi {{ 'attn' if pf.decisions }}"><span class="label">Arbitrages en attente</span><span class="value"><a href="/decisions" style="color: inherit">{{ pf.decisions }}</a></span><small class="mut">{{ 'à trancher' if pf.decisions else 'rien à décider' }}</small></div>
+ <div class="kpi"><span class="label">Sessions</span><span class="value">{{ pf.running|selectattr('status', 'eq', 'running')|list|length }} <small>en cours · {{ pf.running|selectattr('status', 'eq', 'queued')|list|length }} en file</small></span></div>
+ <div class="kpi"><span class="label">GPU local · 24 h</span>
+  <svg class="spark" viewBox="0 0 96 26" preserveAspectRatio="none" role="img" aria-label="occupation du slot local par heure"><line class="grid" x1="0" y1="25.5" x2="96" y2="25.5"/>{% for v in pf.local_slot_24h %}<rect x="{{ loop.index0 * 4 }}" y="{{ 25 - v * 23 }}" width="3" height="{{ v * 23 + 0.5 }}"><title>{{ (v * 100)|round|int }} %</title></rect>{% endfor %}</svg>
+  <small class="mut num">{{ ((pf.local_slot_24h|sum) / 24 * 100)|round|int }} % occupé</small></div>
+</section>
+
+<div class="side">
+<section>
+<h2>Sociétés</h2>
+<div class="companies">
+{% for p in pf.projects if p.project.status != 'archived' %}{% set m = p.milestone %}{% set pr = p.project %}
+<article class="co {{ pr.status }} {{ 'attn' if p.decisions }}">
+ <div class="co-top"><div><h3><a href="/p/{{ pr.id }}">{{ pr.name }}</a></h3><small class="mut">{{ pr.id }} · {{ pr.template or 'generic' }}</small></div>
+  <div class="row"><span class="prio" title="priorité">P{{ pr.priority }}</span><span class="pill {{ pr.status }}">{{ {'active': 'active', 'paused': 'en pause'}[pr.status] or pr.status }}</span>{% if p.urgent %}<span class="pill bad">urgent</span>{% endif %}</div></div>
+ <dl class="facts">
+  <dt>Jalon</dt><dd>{% if m %}{{ m.title }}<div class="row" style="margin-top:.3rem"><div class="meter good" style="flex:1"><b style="width: {{ m.pass|pct(m.total) }}%"></b></div><span class="num">{{ m.pass }}/{{ m.total }}</span>{% if m.pass != m.pass_24h %}<small class="{{ 'ok' if m.pass > m.pass_24h else 'bad' }} num">{{ '%+d'|format(m.pass - m.pass_24h) }}</small>{% endif %}</div>{% else %}<span class="mut">aucun jalon actif</span>{% endif %}</dd>
+  <dt>Budget</dt><dd><div class="row"><div class="meter {{ 'over' if p.spent >= p.cap else '' }}" style="flex:1"><b style="width: {{ p.spent|pct(p.cap) }}%"></b></div><span class="num">{{ p.spent|money }} / {{ p.cap }}</span></div></dd>
+  <dt>Agents</dt><dd><span class="dots">{% for a in p.agents %}<span class="dot {{ a.status }} {{ 'busy' if a.busy }}" title="{{ a.name }} · {{ a.name|role }} · {{ a.status }}{{ ' · en session (' ~ a.busy ~ ')' if a.busy }}"></span>{% endfor %}</span> <small class="mut">{{ p.agents|length }} · {{ p.running }} session(s)</small></dd>
+  {% if p.decisions %}<dt>Arbitrages</dt><dd><a href="/decisions" style="color: var(--brass)">{{ p.decisions }} en attente</a></dd>{% endif %}
+ </dl>
+ <div class="foot"><small class="mut">activité {{ p.last_activity|short or '—' }}</small>
+  <div class="row"><a class="btn" href="/p/{{ pr.id }}">Ouvrir</a>
+  <form method="post" action="/p/{{ pr.id }}/set" class="inline"><input type="hidden" name="action" value="{{ 'resume' if pr.status == 'paused' else 'pause' }}"><button class="ghost">{{ 'Reprendre' if pr.status == 'paused' else 'Pause' }}</button></form></div></div>
+</article>
+{% else %}<div class="panel empty">Aucune société. <a href="/new">Créer la première</a>.</div>{% endfor %}
+</div>
+{% set arch = pf.projects|selectattr('project.status', 'eq', 'archived')|list %}
+{% if arch %}<details style="margin-top:1rem"><summary>{{ arch|length }} société(s) archivée(s)</summary><div class="list">{% for p in arch %}<div class="row"><a href="/p/{{ p.project.id }}">{{ p.project.name }}</a> <form method="post" action="/p/{{ p.project.id }}/set" class="inline"><input type="hidden" name="action" value="resume"><button class="ghost">Réactiver</button></form></div>{% endfor %}</div></details>{% endif %}
+</section>
+
+<aside style="display:flex;flex-direction:column;gap:1.2rem">
+<section class="panel"><h2>Arbitrages</h2>
+ <div class="list">{% for x in dec.pending[:5] %}<div class="dec"><div class="row"><span class="pill plain">{{ x.project_id or 'global' }}</span><small class="mut">défaut « {{ x.default_option }} » · {{ x.deadline|short }}</small></div>
+  <div class="q clamp" title="{{ x.question }}">{{ x.question }}</div>
+  <div class="opts" id="b{{ x.id }}">{% for o in x.options|fromjson %}<button class="{{ 'primary' if o == x.recommendation }}" hx-post="/decisions/{{ x.id }}" hx-vals='{"option": {{ o|tojson }}}' hx-target="#b{{ x.id }}">{{ o }}</button>{% endfor %}</div></div>
+ {% else %}<div class="empty">Rien à trancher.</div>{% endfor %}</div>
+ {% if dec.pending|length > 5 %}<a href="/decisions">Voir les {{ dec.pending|length }} arbitrages →</a>{% endif %}
+</section>
+
+<section class="panel"><h2>Directive</h2>
+<form method="post" action="/directive" hx-post="/directive" hx-target="#dr" style="display:flex;flex-direction:column;gap:.5rem">
+ <select name="agent" id="d-agent" required>{% for proj, ags in pf.all_agents|groupby('project_id') %}<optgroup label="{{ proj }}"><option value="{{ proj }}.*">{{ proj }} — tous les agents</option>{% for a in ags %}<option value="{{ a.id }}">{{ a.name }} · {{ a.name|role }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+ <textarea name="body" id="d-body" rows="3" required placeholder="Contraignante : l’agent doit l’acquitter dans son handoff"></textarea>
+ <div class="row"><button class="primary">Envoyer</button><span id="dr"></span></div></form></section>
+
+<section class="panel"><h2>En ce moment</h2><div class="list">{% for s in pf.running %}<div class="row"><span class="pill {{ s.status }}">{{ s.status }}</span><a href="/s/{{ s.id }}">{{ s.agent_id }}</a><small class="mut">{{ s.role }} · {{ s.model or '—' }}</small></div>{% else %}<div class="empty">Aucune session.</div>{% endfor %}</div></section>
+
+{% if pf.morning_brief %}<section class="panel"><h2>Brief du matin · {{ pf.morning_brief.ts|short }}</h2><details><summary>Lire</summary><pre style="margin-top:.6rem">{{ pf.morning_brief.body }}</pre></details></section>{% endif %}
+</aside>
+</div>
+{% endblock %}

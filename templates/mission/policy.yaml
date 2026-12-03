@@ -1,0 +1,24 @@
+priority: {priority}
+root_agent: root    # Cognitive Core: one persistent mission agent, no predefined roles
+budget_usd_per_day: 0.50
+local_only: false   # true = no paid model at all (scheduler + gateway): local-autonomy experiments
+routing:
+  core: [local]
+  unblock: [ds_flash, local]   # used only after 2 failed sessions of the agent itself (never under local_only)
+time_budget_min: { core: 40 }
+resources: []
+env_allow: []
+core:
+  cooldown_min: 1           # pause between two sessions when the agent asks to continue
+  max_sessions_per_day: 48
+  max_failures: 5           # consecutive failed sessions (with backoff) before pause + CEO decision
+  stagnation_sessions: 4    # sessions without observable progress before a 30 min pause
+  brief_ratio: 0.15         # share of the model context used by the brief
+  backoff_min: [0, 2, 10, 30, 60]   # wait after the 1st, 2nd, … consecutive failed session
+  # rescue_model: ds_flash  # session cut with no saved state: this model writes the continuation (kernel call; may be paid)
+  rescue_usd_per_day: 0.20
+consult: { model: null, max_per_day: 5, usd_per_day: 0.30 }   # `hq consult`: e.g. model: ds_pro (one precise question to a stronger model)
+decision_timeout_min: 60    # recommended option applied after 60 min without answer (0 = never; WUI deploys excluded)
+stuck_sessions: 8
+auto_advance: false
+urgent: false

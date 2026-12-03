@@ -1,0 +1,10 @@
+{# CEO chat: newest message on top; auto-refresh paused while typing or reading further down. Vars: base, peer, c, tid, placeholder, deeplabel, show_archived #}
+<form hx-post="{{ base }}/chat" hx-target="#log" hx-on::after-request="this.reset()" method="post" action="{{ base }}/chat" style="display:flex;flex-direction:column;gap:.5rem;margin-bottom:1rem">
+<textarea name="body" id="{{ tid }}" rows="3" required placeholder="{{ placeholder }}"></textarea>
+<div class="row" style="justify-content:space-between"><label class="check"><input type="checkbox" name="deep" value="1"> {{ deeplabel }}</label>
+<span class="row"><small class="mut" id="live-state"></small><button class="primary">Envoyer</button></span></div></form>
+<div class="row" style="justify-content:flex-end;gap:.4rem;margin-bottom:.5rem">
+{% if show_archived %}<a class="btn ghost" href="?tab=chat">Masquer l’archive</a>{% endif %}
+<form method="post" action="{{ base }}/chat/archive" class="inline"><input type="hidden" name="keep" value="10"><button class="ghost" title="Les messages restent en base ; l’agent garde son contexte.">Archiver sauf les 10 derniers</button></form>
+<form method="post" action="{{ base }}/chat/archive" class="inline"><input type="hidden" name="keep" value="0"><button class="ghost">Tout archiver</button></form></div>
+<div id="log" hx-get="{{ base }}/chat/log{{ '?archived=1' if show_archived }}" hx-trigger="every 5s [chatLive('{{ tid }}')]" hx-swap="innerHTML">{% include "chat_log.html" %}</div>

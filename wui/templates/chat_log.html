@@ -1,0 +1,4 @@
+<div class="chat">{% for s in c.busy %}<div class="typing">{{ peer }} {{ 'rédige sa réponse' if s.status == 'running' else 'va répondre (en file)' }}… <a href="/s/{{ s.id }}">suivre</a></div>{% endfor %}
+{% for m in c.messages %}<div class="msg {{ 'me' if m.from_kind == 'ceo' else ('sys' if m.from_kind == 'kernel' else '') }}{{ ' old' if m.archived_at }}"><div class="who">{{ m.ts|short }} · {{ 'vous' if m.from_kind == 'ceo' else ('noyau' if m.from_kind == 'kernel' else peer) }}{% if m.archived_at %} · archivé{% endif %}</div>{{ m.body }}</div>
+{% else %}<div class="empty">Pas encore de conversation.</div>{% endfor %}
+{% if c.archived and not show_archived %}<div class="mut small">{{ c.archived }} message(s) plus ancien(s) archivé(s) · <a href="?tab=chat&archived=1">afficher</a></div>{% endif %}</div>

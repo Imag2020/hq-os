@@ -1,0 +1,22 @@
+[Unit]
+Description=HQ-OS kernel (API, /rescue, WUI supervisor, LLM gateway, scheduler)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/hqos
+ExecStart=%h/hqos/kernel/target/release/hq daemon --config %h/hqos/hq.toml
+Restart=on-failure
+RestartSec=5
+# The kernel pings systemd with each heartbeat (60 s): frozen loop or unusable DB lock for 3 min = SIGABRT + restart.
+WatchdogSec=180
+NotifyAccess=main
+# Sessions and jobs inherit this PATH (pi, node, uv, python3, cargo): the systemd default has none of them.
+Environment=PATH=%h/.cargo/bin:%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:/usr/local/bin:/usr/bin:/bin
+StandardOutput=append:%h/hqos/var/logs/daemon.log
+StandardError=inherit
+# Stop = SIGTERM to the kernel, SIGKILL to the rest of the cgroup (sessions, WUI colours): at the next start
+# the kernel marks the sessions interrupted and restarts the live WUI colour.
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,95 @@
+{% extends "base.html" %}{% block title %}Ressources{% endblock %}
+{% block main %}{% set ms = u.models %}
+<div class="head"><div><h1>Ressources & crédits</h1><div class="sub">Le local est la cible : les API payantes ne servent qu’au déblocage. Le crédit est un plafond en dollars par jour, appliqué par le noyau.</div></div>
+<form method="get" class="inline"><select name="days" id="r-days" onchange="this.form.submit()">{% for d in [1, 7, 30] %}<option value="{{ d }}" {% if d == days %}selected{% endif %}>{{ d }} jour{{ 's' if d > 1 }}</option>{% endfor %}</select></form></div>
+
+<section class="panel" id="capacity"><h2>Slots et ordonnancement · maintenant</h2>
+<p class="mut">Le noyau lit en direct, sur chaque serveur llama.cpp, le modèle chargé, le nombre de slots et le contexte par slot. Une session occupe un slot du début à la fin ; {{ cap.running }} session(s) en cours sur {{ cap.max_parallel }} au maximum.</p>
+<div class="wrap"><table><tr><th>Serveur</th><th>Modèle chargé</th><th>Slots</th><th>Contexte / session</th><th>Sessions dans les slots</th><th>Occupation 24 h</th></tr>
+{% for sv in cap.servers %}<tr><td><b>{{ sv.alias }}</b>{% if sv.group %} <small class="mut">groupe {{ sv.group }}</small>{% endif %}<br><code class="mut">{{ sv.base_url }}</code>{% if sv.healthy == false %} <span class="pill failed">injoignable</span>{% endif %}</td>
+ <td><small>{{ sv.loaded or (sv.alias|modelname) }}</small>{% if sv.probed %} <span class="pill plain" title="lu sur /props">détecté</span>{% elif not sv.paid %} <span class="pill plain" title="valeur de hq.toml">config</span>{% endif %}</td>
+ <td class="num">{% if sv.paid %}{{ sv.slots }} <small class="mut">appels</small>{% else %}{{ sv.sessions|length }} / {{ sv.slots }}{% endif %}</td>
+ <td class="num">{{ (sv.ctx / 1024)|round|int }}K</td>
+ <td>{% for s in sv.sessions %}<div class="row"><a href="/s/{{ s.id }}">{{ s.agent_id }}</a> <small class="mut">{{ s.role|rolelabel }}{% if s.task_id %} T{{ s.task_id }}{% endif %} · depuis {{ s.started_at|when }}</small>
+  <div class="meter {{ 'over' if s.ctx_now >= s.ctx_limit * cap.context.hard else ('hot' if s.ctx_now >= s.ctx_limit * cap.context.soft else '') }}" style="width:6rem" title="contexte {{ s.ctx_now }} / {{ s.ctx_limit }}"><b style="width: {{ s.ctx_now|pct(s.ctx_limit) }}%"></b></div><small class="num">{{ (s.ctx_now / 1000)|round|int }}K</small>{% if s.closing %} <span class="pill warn">fermeture</span>{% endif %}</div>
+ {% else %}<span class="mut">libre</span>{% endfor %}</td>
+ <td class="num">{% if sv.use_pct_24h is not none %}{{ sv.use_pct_24h }} %{% endif %} <small class="mut">{{ sv.slot_hours_24h }} h·slot</small></td></tr>{% endfor %}</table></div>
+<h3 style="margin-top:1rem">File d’attente</h3>
+{% if cap.queue %}<div class="wrap"><table><tr><th>Ordre</th><th>Agent</th><th>Rôle</th><th>En attente depuis</th><th>Score</th><th>Pourquoi il attend</th></tr>
+{% for qd in cap.queue %}<tr><td class="num">{{ loop.index }}</td><td>{{ qd.agent_id }}</td><td>{{ qd.role|rolelabel }}</td><td>{{ qd.queued_at|when }}</td><td class="num">{{ qd.effective }}</td><td><small>{{ qd.why }}</small></td></tr>{% endfor %}</table></div>
+{% else %}<p class="mut">Aucune session en attente.</p>{% endif %}
+<h3 style="margin-top:1rem">Partage des slots entre agents · 24 h</h3>
+<div class="wrap"><table><tr><th>Agent</th><th>Sessions</th><th>Réussies</th><th>Heures·slot</th><th>Contexte moyen / max</th><th>Coût</th></tr>
+{% for r in cap.share_24h %}<tr><td>{{ r.agent_id }}</td><td class="num">{{ r.sessions }}</td><td class="num">{{ r.ok }}</td><td class="num">{{ r.slot_hours }}</td><td class="num">{{ ((r.avg_ctx or 0) / 1000)|round|int }}K / {{ ((r.max_ctx or 0) / 1000)|round|int }}K</td><td class="num">{{ r.usd|money }}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">Aucune session sur 24 h.</td></tr>{% endfor %}</table></div>
+<p class="mut" style="margin-top:.6rem">Ordre de passage : priorité de la session + ancienneté (une session qui attend plus de 2 h passe devant). Une session ne démarre que si un modèle de sa route a un slot libre. Ajouter un serveur llama.cpp : une section <code>[models.&lt;alias&gt;]</code> avec <code>base_url</code> et <code>group = "local"</code> dans <code>hq.toml</code> ; slots, contexte et modèle sont détectés.</p>
+</section>
+
+{% set used = u.today / u.total_cap * 100 if u.total_cap else 0 %}
+{% set alloc = u.caps.values()|sum(attribute='cap') %}
+<section class="kpis" style="margin-top:1.2rem">
+ <div class="kpi"><span class="label">Crédit holding · aujourd’hui</span><span class="value">{{ u.today|money }} <small>/ ${{ '%.2f'|format(u.total_cap) }}</small></span>
+  <div class="meter {{ 'over' if used >= 100 else ('hot' if used >= 75 else '') }}"><b style="width: {{ [used, 100]|min }}%"></b></div></div>
+ <div class="kpi"><span class="label">Crédits alloués aux sociétés</span><span class="value">${{ '%.2f'|format(alloc) }} <small>/ jour</small></span>
+  <small class="{{ 'warn' if alloc > u.total_cap else 'mut' }}">{{ 'dépasse le plafond holding : le plus bas des deux s’applique' if alloc > u.total_cap else 'dans le plafond holding' }}</small></div>
+ <div class="kpi"><span class="label">Payant · {{ days }} j</span><span class="value">${{ '%.3f'|format(totals.values()|sum(attribute='usd')) }}</span><small class="mut num">{{ (totals.values()|sum(attribute='paid_tok'))|tok }} tokens</small></div>
+ <div class="kpi"><span class="label">Local · {{ days }} j</span><span class="value">{{ (totals.values()|sum(attribute='local_tok'))|tok }} <small>tokens</small></span><small class="ok num">économie ≈ ${{ '%.2f'|format(totals.values()|map(attribute='saved')|select|sum) }} vs le moins cher payant</small></div>
+</section>
+
+<div class="grid2" style="margin-top:1.2rem">
+<section class="panel"><h2>Crédits journaliers</h2>
+<div class="wrap"><table><tr><th>Périmètre</th><th>Aujourd’hui</th><th>Crédit $/jour</th><th></th></tr>
+<tr><td><b>Holding</b> <small class="mut">plafond global</small></td><td class="num">{{ u.today|money }}</td>
+ <td><form method="post" action="/resources/budget" hx-post="/resources/budget" hx-target="#bh" class="inline"><input type="hidden" name="scope" value="holding"><input name="usd" id="b-holding" type="number" step="0.05" min="0" value="{{ '%.2f'|format(u.total_cap) }}" style="width:6rem"><button>Fixer</button></form></td><td id="bh"></td></tr>
+{% for pid, c in u.caps.items() %}<tr><td><a href="/p/{{ pid }}">{{ pid }}</a>{% if c.refused %} <span class="pill failed" title="le noyau a refusé un appel payant aujourd’hui : les sessions passent en local jusqu’à minuit ou jusqu’à une hausse du crédit">épuisé</span>{% endif %}{% if c.urgent %} <span class="pill bad">urgent</span>{% endif %}</td>
+ <td><div class="row"><div class="meter {{ 'over' if c.today >= c.cap else '' }}" style="width:5rem"><b style="width: {{ c.today|pct(c.cap) }}%"></b></div><span class="num">{{ c.today|money }}</span></div></td>
+ <td><form method="post" action="/resources/budget" hx-post="/resources/budget" hx-target="#b{{ loop.index }}" class="inline"><input type="hidden" name="scope" value="{{ pid }}"><input name="usd" id="b-{{ pid }}" type="number" step="0.05" min="0" value="{{ '%.2f'|format(c.cap) }}" style="width:6rem"><button>Fixer</button></form></td><td id="b{{ loop.index }}"></td></tr>{% endfor %}
+</table></div>
+<p class="mut" style="margin-top:.6rem">Crédit atteint ⇒ les appels payants sont refusés et les sessions suivantes repartent sur le modèle local, jusqu’à minuit (heure de Paris). Une hausse du crédit lève le blocage immédiatement.</p>
+</section>
+
+<section class="panel"><h2>Dépense par jour et par société</h2>
+{% if dayset %}<svg class="bars" viewBox="0 0 {{ dayset|length * 56 + 40 }} 150" role="img" aria-label="dépense par jour, empilée par société">
+ {% set H = 120 %}<line class="grid" x1="36" y1="{{ 10 + H }}" x2="{{ dayset|length * 56 + 40 }}" y2="{{ 10 + H }}"/>
+ {% set capy = 10 + H - u.total_cap / mx * H %}<line class="cap" x1="36" y1="{{ capy }}" x2="{{ dayset|length * 56 + 40 }}" y2="{{ capy }}"/><text x="34" y="{{ capy + 3 }}" text-anchor="end">${{ '%.2f'|format(u.total_cap) }}</text>
+ <text x="34" y="{{ 10 + H + 3 }}" text-anchor="end">$0</text>
+ {% for d in dayset %}{% set x = 44 + loop.index0 * 56 %}{% set ns = namespace(y=10 + H) %}
+  {% for p in projs %}{% set v = grid.get((d, p), 0) %}{% if v %}{% set h = v / mx * H %}{% set ns.y = ns.y - h %}<rect class="s{{ loop.index0 % 4 }}" x="{{ x }}" y="{{ ns.y }}" width="36" height="{{ h }}"><title>{{ d }} · {{ p }} : ${{ v }}</title></rect>{% endif %}{% endfor %}
+  <text x="{{ x + 18 }}" y="{{ 10 + H + 15 }}" text-anchor="middle">{{ d[8:10] }}/{{ d[5:7] }}</text>{% endfor %}
+</svg>
+<div class="row legend">{% for p in projs %}<span><i class="s{{ loop.index0 % 4 }}"></i>{{ p }}</span>{% endfor %}<span><i class="capk"></i>crédit holding</span></div>
+{% else %}<div class="empty">Aucune dépense sur la période.</div>{% endif %}
+</section>
+</div>
+
+<section class="panel" style="margin-top:1.2rem"><h2>Consommation par société et par modèle · {{ days }} j</h2>
+<div class="wrap"><table><tr><th>Société</th><th>Modèle</th><th>Sessions</th><th>Appels</th><th>Tokens lus</th><th>dont cache</th><th>Tokens écrits</th><th>Temps</th><th>Coût</th></tr>
+{% for pid, rs in rows.items() %}{% for r in rs %}<tr><td>{% if loop.first %}<a href="/p/{{ pid }}">{{ pid }}</a>{% endif %}</td><td>{{ r.model|modelname }}</td><td class="num">{{ r.sessions }}</td><td class="num">{{ r.calls }}</td><td class="num">{{ r.tin|tok }}</td><td class="num mut">{{ r.tcached|tok }}</td><td class="num">{{ r.tout|tok }}</td><td class="num">{{ hours.get(pid, {}).get(r.model, 0) }} h</td><td class="num">{{ r.usd|money }}</td></tr>{% endfor %}
+<tr class="sum"><td></td><td><small class="mut">total {{ pid }}</small></td><td colspan="6"></td><td class="num"><b>{{ totals[pid].usd|money }}</b></td></tr>
+{% else %}<tr><td colspan="9" class="empty">Aucune consommation.</td></tr>{% endfor %}</table></div>
+<p class="mut" style="margin-top:.6rem">« Tokens lus » compte tout le contexte renvoyé au modèle à chaque appel : c’est normal qu’il soit bien plus grand que les tokens écrits. La partie « cache » est facturée environ 30 fois moins cher chez DeepSeek.</p>
+</section>
+
+<section class="panel" style="margin-top:1.2rem"><h2>Quel modèle pour quel rôle</h2>
+<p class="mut">Chaque rôle essaie les modèles dans l’ordre. Le noyau passe au suivant si le modèle est occupé, injoignable, hors crédit ou en heure de pointe. « Déblocage » s’applique automatiquement à une tâche qui a déjà échoué ou été bloquée, et à une relecture qui n’a pas abouti.</p>
+<div class="wrap"><table><tr><th>Société</th>{% for r, label in roles %}<th>{{ label }}</th>{% endfor %}</tr>
+{% for pid, c in u.caps.items() %}<tr><td><a href="/p/{{ pid }}">{{ pid }}</a></td>
+{% for r, label in roles %}{% set cur = (c.routing.get(r) or ([] if r == 'unblock' else ['local']))|join(',') %}<td>
+<form hx-post="/resources/route" hx-target="#rt-{{ loop.index }}-{{ pid }}" hx-trigger="change" class="inline"><input type="hidden" name="project" value="{{ pid }}"><input type="hidden" name="role" value="{{ r }}">
+<select name="models" id="rs-{{ pid }}-{{ r }}">{% if r == 'unblock' %}<option value="" {% if not cur %}selected{% endif %}>désactivé</option>{% endif %}
+{% set known = presets|map(attribute=0)|list %}{% if cur and cur not in known %}<option value="{{ cur }}" selected>{{ cur.split(',')|map('modelname')|map('replace', ' · payant', '')|join(' → ') }}</option>{% endif %}
+{% for v, l in presets %}<option value="{{ v }}" {% if v == cur %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></form><span id="rt-{{ loop.index }}-{{ pid }}"></span></td>{% endfor %}</tr>{% endfor %}</table></div>
+</section>
+
+<div class="grid2" style="margin-top:1.2rem">
+<section class="panel"><h2>Heures de pointe</h2>
+<p class="mut">Pendant ces plages, les modèles payants de la ressource ne sont pas utilisés (sauf société marquée urgente) : les sessions attendent ou passent en local. Format <code>HH:MM-HH:MM@Fuseau</code>, jours ouvrés.</p>
+{% for res in ms|selectattr('paid')|map(attribute='resource')|unique %}
+<form method="post" action="/resources/peak" hx-post="/resources/peak" hx-target="#pk-{{ res }}" class="row" style="margin-top:.5rem"><input type="hidden" name="resource" value="{{ res }}">
+<label style="flex:1">{{ res }}<input name="windows" id="pk-in-{{ res }}" value="{{ (u.peak_windows.get(res) or [])|join(', ') }}" placeholder="09:00-12:00@Asia/Shanghai, 14:00-18:00@Asia/Shanghai"></label><button>Enregistrer</button><span id="pk-{{ res }}"></span></form>{% endfor %}
+</section>
+<section class="panel"><h2>Points d’inférence</h2><div class="wrap"><table><tr><th>Alias</th><th>Modèle</th><th>Adresse</th><th>$ / M tokens (lu · cache · écrit)</th></tr>
+{% for m in ms %}<tr><td><b>{{ m.alias }}</b><br><small class="mut">{{ m.alias|modelname }}</small></td><td><small>{{ m.model }}</small></td><td><code class="mut">{{ m.base_url }}</code></td><td class="num">{% if m.paid %}{{ m.price_in }} · {{ m.price_cached }} · {{ m.price_out }}{% else %}gratuit{% endif %}</td></tr>{% endfor %}</table></div>
+<p class="mut" style="margin-top:.6rem">Ajouter un autre modèle local (autre port) : une section <code>[models.&lt;alias&gt;]</code> dans <code>hq.toml</code> avec sa ressource. Le formulaire d’ajout viendra plus tard.</p></section>
+</div>
+{% endblock %}

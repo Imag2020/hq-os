@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block title %}Système{% endblock %}
+{% block main %}<div class="head"><div><h1>Système</h1><div class="sub">Modèles, ressources, WUI, journal.</div></div></div>
+<div class="grid2"><section class="panel"><h2>Modèles</h2><div class="wrap"><table><tr><th>Alias</th><th>Nom</th><th>Modèle</th><th>Ressource</th><th>Contexte</th><th>$ in/out (M)</th><th>Santé</th></tr>
+{% for m in s.models %}<tr><td><b>{{ m.alias }}</b></td><td>{{ m.alias|modelname }}</td><td><small>{{ m.model }}</small></td><td>{{ m.resource }}</td><td class="num">{{ m.ctx }}</td><td class="num">{{ m.price_in or 0 }} / {{ m.price_out or 0 }}</td><td><span class="pill {{ 'ok' if m.healthy else ('failed' if m.healthy == false else 'plain') }}">{{ 'joignable' if m.healthy else ('injoignable' if m.healthy == false else 'inconnu') }}</span></td></tr>{% endfor %}</table></div>
+<p class="mut">Ressources : {% for k, v in s.resources.items() %}<span class="num">{{ k }}={{ v }}</span> {% endfor %} · budget <span class="num">{{ s.budget.spent|money }} / ${{ '%.2f'|format(s.budget.cap) }}</span> · <a href="/resources">régler crédits et modèles →</a></p></section>
+<section class="panel"><h2>WUI</h2><pre>{{ wui.text }}</pre>
+<div class="row" style="margin-top:.7rem"><form method="post" action="/system/wui" class="inline"><input type="hidden" name="action" value="rollback"><button>Rollback</button></form>
+<form method="post" action="/system/wui" class="inline"><input type="hidden" name="action" value="deploy"><input name="sha" id="w-sha" size="12" placeholder="sha"><button>Déployer</button></form><a href="/rescue">UI de secours</a></div></section></div>
+{% if m %}<section class="panel" id="maintenance"><h2>Base de données et disque</h2>
+<p>Base <b class="num">{{ m.now.db_mb }} Mo</b> (alerte à {{ m.config.db_max_mb|int }}) · disque <b class="num">{{ m.now.disk_free_gb }} Go</b> libres, occupé à {{ m.now.disk_used_pct }} % (alerte sous {{ m.config.disk_min_free_gb|int }} Go)</p>
+{% if m.last %}<p><span class="pill {{ 'ok' if m.last.ok else 'failed' }}">{{ 'maintenance réussie' if m.last.ok else 'maintenance en échec' }}</span> {{ m.last.ts|when }} en {{ m.last.secs }} s{% if m.last.error %} — <b>{{ m.last.error }}</b>{% endif %}
+{% if m.last.backup %} · sauvegarde <code>{{ m.last.backup.file }}</code> ({{ m.last.backup.mb }} Mo, {{ m.last.backup.kept }} conservées){% endif %}{% if m.last.archived %} · lignes archivées : <span class="num">{{ m.last.archived.values()|sum }}</span>{% endif %}</p>
+{% if m.last.tables %}<p class="mut">Tables : {% for t in m.last.tables %}<span class="num">{{ t.name }} {{ t.mb }} Mo</span>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+{% if m.last.dirs_mb %}<p class="mut">Dossiers : sessions {{ m.last.dirs_mb.sessions }} Mo · archives {{ m.last.dirs_mb.archive }} Mo · sauvegardes {{ m.last.dirs_mb.backup }} Mo</p>{% endif %}{% else %}<p class="mut">Pas encore exécutée.</p>{% endif %}
+<p class="mut">Chaque nuit après {{ m.config.at }} ; {{ m.config.keep_online_days }} jours en ligne, le reste dans var/archive. Lancer maintenant : <code>hq maintenance</code></p></section>{% endif %}
+<section class="panel"><div class="row" style="justify-content:space-between"><h2>Journal — ce qui s’est passé</h2>
+<form method="get" class="inline"><select name="project" id="ev-p" onchange="this.form.submit()"><option value="">toutes les sociétés</option>{% for x in projects %}<option {% if x == project %}selected{% endif %}>{{ x }}</option>{% endfor %}</select>
+<label class="check"><input type="checkbox" name="all" value="1" id="ev-all" {% if all %}checked{% endif %} onchange="this.form.submit()"> détails techniques</label></form></div>
+<div class="feed">{% for e in ev %}<div class="ev lv-{{ e.level }}"><span class="num mut t">{{ e.ts|when }}</span><span class="pill plain">{{ e.project or 'holding' }}</span>
+<span class="x">{{ e.text }}{% if e.n > 1 %} <b class="mut">×{{ e.n }}</b> <small class="mut">depuis {{ e.first|when('%H:%M') }}</small>{% endif %}</span>
+<span class="lnk">{% if e.task and e.project %}<a href="/p/{{ e.project }}/t/{{ e.task }}">tâche</a>{% endif %} {% if e.session %}<a href="/s/{{ e.session }}">échanges</a>{% endif %}</span></div>
+{% else %}<div class="empty">Rien.</div>{% endfor %}</div></section>
+<section class="panel"><h2>Audit — qui a modifié quoi</h2><div class="feed">{% for a in au %}<div class="ev"><span class="num mut t">{{ a.ts|when }}</span>{% if a.project %}<span class="pill plain">{{ a.project }}</span>{% endif %}
+<span class="x"><b>{{ a.who }}</b> {{ a.what }} <span class="mut">{{ a.detail }}</span></span><span class="lnk">{% if a.session %}<a href="/s/{{ a.session }}">échanges</a>{% endif %}</span></div>{% endfor %}</div></section>
+{% endblock %}

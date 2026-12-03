@@ -1,0 +1,14 @@
+priority: 5
+wip_limit: 2
+budget_usd_per_day: 0.20
+routing:
+  cos: [local, ds_flash]
+  cos_deep: [ds_pro, ds_flash, local]
+time_budget_min: { cos: 10 }
+resources: []
+env_allow: []
+schedule: {}
+stuck_sessions: 1000
+pause_after_failures: 5
+auto_advance: false
+urgent: false

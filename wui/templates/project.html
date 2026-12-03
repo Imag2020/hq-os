@@ -1,0 +1,158 @@
+{% extends "base.html" %}{% block title %}{{ p.project.name }}{% endblock %}
+{% block main %}{% set pr = p.project %}
+{% set lead = p.agents|selectattr('name', 'eq', 'planner')|first %}
+<div class="head"><div><small class="mut"><a href="/">Conseil</a> / {{ pr.id }}</small><h1>{{ pr.name }}</h1>
+<div class="row"><span class="prio">P{{ pr.priority }}</span><span class="pill {{ pr.status }}">{{ {'active': 'active', 'paused': 'en pause', 'archived': 'archivée'}[pr.status] }}</span><small class="mut">{{ pr.template or 'generic' }} · budget {{ p.budget.today|money }} / {{ p.budget.cap }} aujourd’hui</small></div></div>
+<div class="actions"><a class="btn" href="?tab=chat">Parler au chef de projet</a>{% if p.dashboard %}<a class="btn" href="?tab=biz">Interface métier</a>{% endif %}
+<form method="post" action="/p/{{ pr.id }}/set" class="inline"><input type="hidden" name="action" value="{{ 'resume' if pr.status != 'active' else 'pause' }}"><button class="ghost">{{ 'Reprendre' if pr.status != 'active' else 'Mettre en pause' }}</button></form></div></div>
+<nav class="tabs">{% for key, label in tabs %}<a href="?tab={{ key }}" {% if tab == key %}class="on"{% endif %}>{{ label }}{% if key == 'threads' and p.threads|selectattr('status', 'ne', 'closed')|list %} ·{% endif %}</a>{% endfor %}</nav>
+
+{% if tab == 'board' %}
+{% set blocked = p.tasks|selectattr('status', 'eq', 'blocked')|list %}{% set open_t = p.tasks|selectattr('status', 'in', ['ready', 'running', 'review'])|list %}
+{% set live = p.sessions|selectattr('status', 'in', ['running', 'queued'])|list %}{% set act = p.milestones|selectattr('status', 'eq', 'active')|first %}
+{% set main_doc = (p.docs|select('in', ['work/README.md'])|first) or 'charter.md' %}
+<section class="panel now"><h2>En clair, maintenant</h2><ul class="facts-list">
+ <li>{% if live %}{% for s in live %}<b>{{ s.agent_id|replace(pr.id ~ '.', '') }}</b> {{ 'travaille' if s.status == 'running' else 'attend son tour' }} ({{ s.role|rolelabel }}{% if s.task_id %}, T{{ s.task_id }}{% endif %}) sur {{ s.model|modelname if s.model else 'un modèle à choisir' }} · <a href="/s/{{ s.id }}">suivre</a>{{ '; ' if not loop.last }}{% endfor %}.{% else %}Aucun agent ne travaille en ce moment.{% endif %}</li>
+ <li>{% if act %}Jalon en cours : <b>{{ act.title }}</b> — {{ act.checks|selectattr('last')|selectattr('last.passed')|list|length }}/{{ act.checks|length }} checks verts.{% else %}Aucun jalon en cours.{% endif %}</li>
+ <li>{{ open_t|length }} tâche(s) ouverte(s){% if blocked %}, <span class="bad">{{ blocked|length }} bloquée(s)</span> : {% for t in blocked %}<a href="/p/{{ pr.id }}/t/{{ t.id }}">T{{ t.id }}</a> {% endfor %}{% endif %}.</li>
+ <li>Crédit payant : {{ p.budget.today|money }} / ${{ p.budget.cap }} aujourd’hui{% if p.budget.today >= p.budget.cap * 0.85 %} — <span class="warn">quasi épuisé, les sessions passent en local</span>{% endif %} · <a href="/resources">régler</a>.</li>
+ {% if p.decisions %}<li class="warn">{{ p.decisions|length }} arbitrage(s) attendent votre réponse (plus bas).</li>{% endif %}
+</ul></section>
+<div class="side" style="margin-top:1.2rem"><div style="display:flex;flex-direction:column;gap:1.2rem">
+ <section class="panel"><h2>Avancement</h2>
+ {% for m in p.milestones %}{% set ok = m.checks|selectattr('last')|selectattr('last.passed')|list|length %}
+ <div class="ms {{ m.status }}"><div class="row" style="justify-content:space-between"><b>{{ m.title }}</b><span class="pill {{ {'active': 'running', 'done': 'done'}.get(m.status, 'plain') }}">{{ m.status|fr }}</span></div>
+  <div class="goal">{{ m.goal }}</div>
+  {% if m.checks %}<div class="row"><div class="meter good" style="flex:1;max-width:12rem"><b style="width: {{ ok|pct(m.checks|length) }}%"></b></div><small class="num mut">{{ ok }}/{{ m.checks|length }} checks</small></div>
+  <ul class="checklist">{% for c in m.checks %}<li class="c-{{ 'ok' if c.last and c.last.passed else ('bad' if c.last else 'mut') }}"><b>{{ '✔' if c.last and c.last.passed else ('✘' if c.last else '○') }} {{ c.id }}</b> <span>{{ (c.desc or '')|replace('PASS: ', '')|replace('PASS when ', 'vert quand ') }}</span>{% if c.last %} <small class="mut">· vérifié {{ c.last.ts|when }}</small>{% if not c.last.passed %}<details><summary>sortie du check</summary><pre>{{ c.last.output_tail }}</pre></details>{% endif %}{% else %} <small class="mut">· jamais lancé</small>{% endif %}</li>{% endfor %}</ul>{% endif %}
+  {% set refs = p.docs|select('in', m.goal)|list %}{% if refs %}<div class="row">{% for d in refs %}<button class="ghost doc-btn" onclick="openDoc('{{ pr.id }}','{{ d }}')">Lire {{ d }}</button>{% endfor %}</div>{% endif %}
+ </div>{% else %}<div class="empty">Aucun jalon (milestones.md).</div>{% endfor %}
+ <form hx-post="/p/{{ pr.id }}/accept" hx-target="#acc" class="row" style="margin-top:.6rem"><button>Relancer les checks</button><small class="mut">(automatique toutes les 30 min)</small><span id="acc"></span></form></section>
+ {% if p.decisions %}<section class="panel"><h2>Arbitrages</h2>{% for d in p.decisions %}<div class="dec"><div class="q">{{ d.question }}</div><div class="opts" id="pd{{ d.id }}">{% for o in d.options|fromjson %}<button class="{{ 'primary' if o == d.recommendation }}" hx-post="/decisions/{{ d.id }}" hx-vals='{"option": {{ o|tojson }}}' hx-target="#pd{{ d.id }}">{{ o }}</button>{% endfor %}</div></div>{% endfor %}</section>{% endif %}
+ <section class="panel"><h2>Ce que les agents ont fait</h2><div class="list">{% for s in p.activity %}
+  <div class="act st-{{ s.status }}"><div class="row"><span class="num mut">{{ s.started_at|when }}</span><b>{{ s.agent_id|replace(pr.id ~ '.', '') }}</b><small class="mut">{{ s.role|rolelabel }}{% if s.task_id %} · <a href="/p/{{ pr.id }}/t/{{ s.task_id }}">T{{ s.task_id }} {{ s.task_title }}</a>{% endif %}</small>
+   <span class="pill {{ s.status }}">{{ s.status|fr }}</span>{% if s.n > 1 %}<b class="warn">×{{ s.n }}</b>{% endif %}<small class="mut num">{{ s|dur }} · {{ s.model|modelname }}{% if s.cost_usd %} · {{ s.cost_usd|money }}{% endif %}</small><a href="/s/{{ s.id }}">échanges →</a></div>
+   {% if s.status == 'ok' and s.summary %}<div class="sum">{{ s.summary }}</div>{% elif s.status != 'running' %}<div class="sum mut">Rien d’utile : session arrêtée sans compte-rendu (souvent crédit épuisé ou erreur du modèle).</div>{% endif %}
+   {% set nx = s.next|fromjson if s.next else [] %}{% if nx and s.status == 'ok' %}<small class="mut">Ensuite : {% for n in nx[:3] %}{{ n.title if n is mapping else n }}{{ ' · ' if not loop.last }}{% endfor %}</small>{% endif %}</div>
+ {% else %}<div class="empty">Aucune session encore.</div>{% endfor %}</div></section>
+ <section class="panel"><h2>Tâches ouvertes</h2><div class="list">{% for t in p.tasks if t.status in ['ready', 'running', 'review', 'blocked'] %}<div class="row"><span class="pill {{ t.status }}">{{ t.status|fr }}</span><a href="/p/{{ pr.id }}/t/{{ t.id }}">T{{ t.id }} {{ t.title }}</a><small class="mut">{{ (t.agent_id or '')|replace(pr.id ~ '.', '') }}</small></div>{% else %}<div class="empty">Aucune.</div>{% endfor %}</div></section>
+</div>
+<div style="display:flex;flex-direction:column;gap:1.2rem">
+ <section class="panel"><h2>Documents</h2>
+  <button class="doc-main" onclick="openDoc('{{ pr.id }}','{{ main_doc }}')"><small class="mut">Document principal</small><b>{{ main_doc }}</b></button>
+  <div class="doclist">{% for d in p.docs if d != main_doc %}<button class="linkish" onclick="openDoc('{{ pr.id }}','{{ d }}')">{{ d }}</button>{% endfor %}</div>
+  <small class="mut">charter.md et milestones.md sont à vous (les agents ne peuvent pas les modifier) ; work/ est l’espace des agents.</small></section>
+ <section class="panel"><h2>Organisation</h2>
+ {% macro agentcard(a) %}{% set rl = a.name if a.name in ['planner', 'critic', 'gardener'] else 'executor' %}<div class="agent"><span class="role">{{ a.name|role }}</span><span class="name">{{ a.name }}</span>
+  <small class="mut">{{ rl|roledoes }} · {{ (p.routing.get(rl) or ['local'])|map('modelname')|join(' → ') }}</small>
+  <div class="row"><span class="pill {{ 'running' if a.running else a.status }}">{{ ('en session · ' ~ (a.running_role|rolelabel)) if a.running else {'active': 'disponible'}.get(a.status, a.status|fr) }}</span>{% if a.pause_reason %}<small class="warn">{{ a.pause_reason }}</small>{% endif %}</div>
+  <span class="meta num">{{ a.n_sessions }} sessions · ${{ a.cost or 0 }} · dernière {{ a.last|when or '—' }}</span>
+  <div class="row">{% if a.running %}<a href="/s/{{ a.running }}">suivre la session →</a>{% else %}<a href="?tab=sessions&agent={{ a.id }}">sessions</a>{% endif %}
+  <form method="post" action="/agent/{{ a.id }}/{{ 'pause' if a.status == 'active' else 'resume' }}" class="inline"><button class="ghost">{{ 'pause' if a.status == 'active' else 'reprendre' }}</button></form></div></div>{% endmacro %}
+ <div class="org">{% if lead %}<div class="lead">{{ agentcard(lead) }}</div>{% endif %}
+  <div class="subs">{% for a in p.agents if a.name != 'planner' %}{{ agentcard(a) }}{% endfor %}</div></div></section>
+ <section class="panel"><h2>Routines en place</h2><ul class="facts-list">
+  {% for name, at in p.schedule.items() %}<li><b>{{ at }}</b> chaque jour — {{ {'planner_daily': 'le chef de projet fait le point et replanifie', 'gardener_nightly': 'la Mémoire trie les connaissances et écrit le digest'}.get(name, name) }}</li>{% endfor %}
+  <li>Dès qu’une tâche est prête, son exécutant la prend.</li>
+  <li>Chaque livraison passe par le contrôle qualité avant d’être acceptée.</li>
+  <li>Quand les exécutants manquent de travail, le chef de projet replanifie (au plus toutes les 30 min).</li>
+  <li>Les checks du jalon tournent toutes les 30 min ; tous verts ⇒ on vous demande de passer au jalon suivant.</li>
+  {% if p.routing.get('unblock') %}<li>Une tâche qui échoue repart sur {{ p.routing.unblock|map('modelname')|join(' → ') }}.</li>{% endif %}
+ </ul></section>
+ <section class="panel"><h2>Digest de la nuit</h2><pre class="digest">{{ p.digest_exec or 'Pas encore de digest : la Mémoire l’écrit chaque nuit.' }}</pre></section>
+</div></div>
+
+{% elif tab == 'mission' %}
+{% set live = p.sessions|selectattr('status', 'in', ['running', 'queued'])|list %}
+<section class="panel now"><h2>En ce moment</h2><ul class="facts-list">
+ {% for a in prog.agents if a.human_desktop %}<li class="warn"><b>{{ a.agent|replace(pr.id ~ '.', '') }} vous attend sur le bureau partagé</b> depuis {{ a.human_desktop.since|when }} : {{ a.human_desktop.reason or 'action humaine requise' }}{% if a.human_desktop.url %} · <a href="{{ a.human_desktop.url }}" target="_blank" rel="noopener">ouvrir le bureau</a>{% endif %} (puis le lien « Done » reçu par SMS)</li>{% endfor %}
+ {% for s in live %}<li><b>{{ s.agent_id|replace(pr.id ~ '.', '') }}</b> {{ 'travaille' if s.status == 'running' else 'attend un slot' }} sur {{ s.model|modelname if s.model else 'un modèle à choisir' }}{% if s.started_at %} depuis {{ s.started_at|when }}{% endif %} · <a href="/s/{{ s.id }}">suivre</a></li>
+ {% else %}<li>Aucune session en cours{% for a in prog.agents if a.status == 'active' %} · {{ a.agent|replace(pr.id ~ '.', '') }} : prochaine session {{ {'continue': 'bientôt', 'wait': 'sur événement', 'done': 'quand vous écrivez'}.get(a.next, '—') }}{% endfor %}.</li>{% endfor %}
+ <li><a href="/resources">Slots et file d’attente de toute la holding</a></li>
+</ul></section>
+{% set fails = {'context': 'contexte saturé', 'no_handoff': 'fin sans relais', 'time': 'temps dépassé', 'inactivity': 'inactivité', 'handoff': 'relais refusé', 'harness': 'harnais', 'model': 'modèle indisponible', 'budget': 'budget', 'restart': 'redémarrage du noyau', 'human': 'arrêt humain', 'salvaged': 'fin sans relais, état récupéré'} %}
+<section class="panel" style="margin-top:1.2rem"><h2>Mission v{{ prog.mission_version }} <small class="mut">depuis {{ prog.mission_since|when }}</small></h2>
+ <p class="mut">Ce qui compte ici : les résultats prouvés et les critères de succès. Sessions et tokens sont en bas, à titre de diagnostic seulement.</p>
+ {% if prog.milestone %}<p><b>{{ prog.milestone.title }}</b> — {{ prog.milestone.goal }}</p>{% endif %}
+ {% if prog.criteria %}<ul class="checklist">{% for c in prog.criteria %}<li class="c-{{ 'ok' if c.pass else ('bad' if c.pass == false else 'mut') }}"><b>{{ '✔' if c.pass else ('✘' if c.pass == false else '○') }} {{ c.check }}</b>{% if c.ts %} <small class="mut">· {{ c.ts|when }}</small>{% endif %}</li>{% endfor %}</ul>{% endif %}
+ {% if prog.human_needed %}<p class="warn">{{ prog.human_needed|length }} décision(s) vous attendent : {% for d in prog.human_needed %}#{{ d.id }} {% endfor %}<a href="/decisions">répondre</a></p>{% endif %}
+ {% if prog.standing_directives %}<p><b>Directives permanentes</b></p><ul>{% for d in prog.standing_directives %}<li>D{{ d.id }} — {{ d.body }}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% for a in prog.agents %}
+<section class="panel" style="margin-top:1.2rem"><div class="row" style="justify-content:space-between"><h2>{{ a.agent }}{% if a.parent %} <small class="mut">sous-agent de {{ a.parent }}</small>{% endif %}</h2>
+ <span class="pill {{ 'running' if a.status == 'active' else 'plain' }}">{{ a.status|fr }}</span></div>
+ {% if a.pause_reason %}<p class="warn">En pause : {{ a.pause_reason }}</p>{% endif %}
+ <p><b>En cours :</b> {{ a.focus or '—' }} <small class="mut">· prochaine session : {{ {'continue': 'continue', 'wait': 'attend un événement', 'done': 'mission déclarée atteinte'}.get(a.next, '—') }}</small></p>
+ <p><b>Nouveaux résultats prouvés :</b> {{ a.results_new_24h }} sur 24 h, {{ a.results_new_7d }} sur 7 j</p>
+ {% if a.results %}<ul class="checklist">{% for r in a.results %}<li class="c-ok"><b>✔ {{ r.claim }}</b> <small class="mut">preuve : <code>{{ r.evidence }}</code></small></li>{% endfor %}</ul>{% endif %}
+ {% if a.active %}<p><b>Travaux actifs</b></p><ul>{% for x in a.active %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+ {% if a.jobs %}<p><b>Jobs et services</b></p><ul>{% for j in a.jobs %}<li>J{{ j.id }} {{ j.name }} ({{ j.kind }}) depuis {{ j.started_at|when }}</li>{% endfor %}</ul>{% endif %}
+ {% if a.open %}<p><b>Obstacles et incertitudes</b></p><ul>{% for x in a.open %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+ {% if a.plan %}<details><summary>Plan</summary><ol>{% for x in a.plan %}<li>{{ x }}</li>{% endfor %}</ol></details>{% endif %}
+ {% if a.decisions %}<details><summary>Décisions</summary><ul>{% for x in a.decisions %}<li>{{ x }}</li>{% endfor %}</ul></details>{% endif %}
+ {% if a.consults_7d %}<details><summary>Consultations d’un modèle plus fort · 7 j ({{ a.consults_7d|length }})</summary><ul>{% for x in a.consults_7d %}<li>{{ x.ts|when }} · {{ x.model }} · {{ x.cost|money }} — {{ x.question }} <small class="mut"><code>{{ x.file }}</code></small></li>{% endfor %}</ul></details>{% endif %}
+ <p><b>Santé :</b> {% if a.health.failures_24h %}échecs 24 h : {% for f in a.health.failures_24h %}{{ fails.get(f.failure, f.failure) }} ×{{ f.n }}{{ ', ' if not loop.last }}{% endfor %}{% else %}aucun échec sur 24 h{% endif %} · relances {{ a.health.nudges_24h }} · dernière session réussie {{ a.health.last_ok|when if a.health.last_ok else 'jamais' }}
+ {% if a.health.stagnation_7d %}<br><span class="warn">Stagnation mesurée ({{ a.health.stagnation_7d|length }} sur 7 j) : {% for s in a.health.stagnation_7d %}{{ s.signals }} {% endfor %}</span>{% endif %}</p>
+ <p class="mut"><small>Diagnostic 24 h (pas une mesure de progrès) : {{ a.diagnostic_24h.sessions }} sessions · {{ a.diagnostic_24h.tokens_in }} tokens lus · {{ a.diagnostic_24h.cost_usd|money }} · connaissances ajoutées 7 j : {{ a.knowledge_7d }}</small></p>
+</section>
+{% else %}<section class="panel empty" style="margin-top:1.2rem">Aucun agent à mission dans cette société (organisation par tâches). Conversion : <code>hq agent mode &lt;projet&gt;.&lt;agent&gt; mission</code>.</section>{% endfor %}
+{% if prog.services %}<section class="panel" style="margin-top:1.2rem"><h2>Services actifs</h2><ul>{% for s in prog.services %}<li>J{{ s.id }} {{ s.name }} ({{ s.agent_id }}) depuis {{ s.started_at|when }}, redémarrages {{ s.restarts }}</li>{% endfor %}</ul></section>{% endif %}
+{% elif tab == 'chat' %}
+<section class="panel"><h2>Conversation avec le chef de projet{% if lead %} · {{ lead.id }}{% endif %}</h2>
+{% with base = '/p/' ~ pr.id, c = chat, peer = 'Chef de projet', tid = 'pc-body', placeholder = 'Question, consigne, priorité… Il peut créer des tâches pour ses agents.', deeplabel = 'réflexion profonde (modèle du planner)' %}{% include "chat_panel.html" %}{% endwith %}</section>
+
+{% elif tab == 'tasks' %}
+<div class="kanban">{% for st, label in [('draft', 'Brouillon'), ('ready', 'Prêt'), ('running', 'En cours'), ('review', 'Revue'), ('blocked', 'Bloqué'), ('done', 'Fait')] %}<div class="col"><h2>{{ label }} · {{ p.tasks|selectattr('status', 'eq', st)|list|length }}</h2>
+{% for t in p.tasks if t.status == st %}<div class="card"><a href="/p/{{ pr.id }}/t/{{ t.id }}"><b>T{{ t.id }}</b> {{ t.title }}</a><small class="mut">{{ (t.agent_id or '')|replace(pr.id ~ '.', '') }} · P{{ t.priority }} · essai {{ t.attempts }}</small></div>{% endfor %}</div>{% endfor %}</div>
+
+{% elif tab == 'sessions' %}
+<section class="panel"><div class="row" style="justify-content:space-between"><h2>Sessions{% if agent %} · {{ agent }} <a href="?tab=sessions">(toutes)</a>{% endif %}</h2></div>
+<div class="wrap"><table><tr><th>Début</th><th>Agent</th><th>Rôle</th><th>Tâche</th><th>Modèle</th><th>Tokens lus / écrits</th><th>Coût</th><th>Issue</th><th></th></tr>
+{% for s in p.sessions if not agent or s.agent_id == agent %}<tr><td class="num">{{ (s.started_at or s.queued_at)|short }}</td><td>{{ s.agent_id|replace(pr.id ~ '.', '') }}</td><td>{{ s.role|rolelabel }}</td><td>{% if s.task_id %}<a href="/p/{{ pr.id }}/t/{{ s.task_id }}">T{{ s.task_id }}</a>{% endif %}</td><td>{{ s.model|modelname if s.model else '' }}</td><td class="num">{{ s.tokens_in|tok }} / {{ s.tokens_out|tok }}</td><td class="num">{{ s.cost_usd|money }}</td>
+<td><span class="pill {{ s.status }}">{{ s.status|fr }}</span> <small class="mut">{{ s.exit_reason|exitfr }}</small></td><td><a href="/s/{{ s.id }}">échanges →</a></td></tr>{% else %}<tr><td colspan="9" class="empty">Aucune session.</td></tr>{% endfor %}</table></div></section>
+
+{% elif tab == 'knowledge' %}
+<form class="row" method="get"><input type="hidden" name="tab" value="knowledge"><input name="q" id="kq" value="{{ q }}" placeholder="recherche">
+<select name="kind" id="kk"><option value="">tous types</option>{% for x in ['fact', 'lesson', 'error', 'skill', 'expertise', 'decision', 'idea'] %}<option {% if kind == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select>
+<select name="status" id="ks"><option value="">actives</option>{% for x in ['draft', 'verified', 'promoted', 'archived', 'rejected'] %}<option {% if status == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select><button>Filtrer</button></form>
+<section class="panel"><div class="list">{% for e in p.knowledge %}<div style="display:flex;gap:1rem;justify-content:space-between;flex-wrap:wrap"><div style="flex:1;min-width:260px"><div class="row"><b>K{{ e.id }}</b><span class="pill plain">{{ e.kind }}</span><span class="pill {{ 'ok' if e.status in ['verified', 'promoted'] else 'plain' }}">{{ e.status }}</span>{% if e.pinned %}<span class="pill running">épinglée</span>{% endif %}<small class="mut num">{{ e.scope }} · conf {{ '%.1f'|format(e.confidence) }} · {{ e.uses }} usages</small></div>
+<div style="margin-top:.25rem">{{ e.title }}</div><small class="mut">{{ e.body }}</small></div>
+<div class="row" id="k{{ e.id }}">{% for act in (['unpin'] if e.pinned else ['pin']) + ['promote', 'archive'] %}<button class="ghost" hx-post="/p/{{ pr.id }}/kb/{{ e.id }}/{{ act }}" hx-target="#k{{ e.id }}">{{ {'pin': 'Épingler', 'unpin': 'Désépingler', 'promote': 'Promouvoir', 'archive': 'Archiver'}[act] }}</button>{% endfor %}</div></div>
+{% else %}<div class="empty">Aucune entrée.</div>{% endfor %}</div></section>
+
+{% elif tab == 'threads' %}
+<div class="panel note"><b>Concertation (thread)</b> : vous posez une question à plusieurs agents à la fois. Chacun donne sa position une seule fois, puis un agent de synthèse en tire des propositions concrètes (tâches, règles, connaissances) qui vous arrivent en arbitrage — ou sont appliquées directement si vous cochez la case. Utile pour une décision qui mérite plusieurs regards ; inutile pour le travail courant.</div>
+{% include "threads_list.html" %}
+<section class="panel"><h2>Ouvrir une concertation dans {{ pr.id }}</h2>
+<form method="post" action="/threads" class="form"><input type="hidden" name="project" value="{{ pr.id }}">
+<label class="full">Question<textarea name="question" id="tq" rows="2" required></textarea></label>
+<div class="full row">{% for a in p.agents if a.status == 'active' %}<label class="check"><input type="checkbox" name="participants" value="{{ a.id }}" id="tp-{{ loop.index }}"> {{ a.name }} <small class="mut">{{ a.name|role }}</small></label>{% endfor %}</div>
+<label>Échéance (h)<input type="number" name="deadline_h" id="td" value="6" min="0.1" step="0.5"></label>
+<label class="check"><input type="checkbox" name="auto" value="1" id="ta"> appliquer les propositions sans arbitrage</label>
+<div class="full"><button class="primary">Ouvrir</button></div></form></section>
+
+{% elif tab == 'biz' %}
+{% if p.dashboard %}<div class="row">{% for f in p.dashboard %}<a class="btn ghost" href="/p/{{ pr.id }}/biz/{{ f }}" target="_blank">{{ f }}</a>{% endfor %}</div>
+{% if 'index.html' in p.dashboard %}<iframe class="biz" src="/p/{{ pr.id }}/biz/index.html" sandbox="allow-scripts allow-same-origin" title="Interface métier"></iframe>{% endif %}
+{% else %}<div class="panel empty">L’interface métier est propre à chaque société : des pages statiques (HTML/JSON) générées par ses agents dans <code>work/dashboard/</code>. Rien pour l’instant.<br><br>Le chef de projet peut la construire : demandez-lui dans l’onglet « Chef de projet », par exemple « Crée une tâche pour publier work/dashboard/index.html : état des données (marchés couverts, fraîcheur, trous), puis résultats des backtests ». Elle sera regénérée par les agents au fil des jalons. Le tableau de bord ci-contre, lui, appartient au noyau : les agents ne peuvent pas le modifier.</div>{% endif %}
+
+{% elif tab == 'admin' %}
+<div class="grid2">
+<section class="panel"><h2>Directive</h2>
+<form hx-post="/p/{{ pr.id }}/directive" hx-target="#dres" style="display:flex;flex-direction:column;gap:.5rem">
+<textarea name="body" id="ad-body" rows="3" required placeholder="Contraignante, acquittée par l’agent"></textarea>
+<div class="row"><select name="agent" id="ad-agent"><option value="">tous les agents</option>{% for a in p.agents %}<option value="{{ a.id }}">{{ a.name }} · {{ a.name|role }}</option>{% endfor %}</select><button class="primary">Envoyer</button><span id="dres"></span></div></form>
+<h2 style="margin-top:1.4rem">Jalons</h2><div class="list">{% for m in p.milestones %}<div class="row" style="justify-content:space-between"><span>{{ m.title }} <span class="pill {{ {'active': 'running', 'done': 'done'}.get(m.status, 'plain') }}">{{ m.status|fr }}</span></span>{% if m.status == 'planned' %}<form method="post" action="/p/{{ pr.id }}/milestone" class="inline"><input type="hidden" name="id" value="{{ m.id }}"><button class="ghost" title="remplace le jalon en cours">Démarrer maintenant</button></form>{% endif %}</div>{% endfor %}</div>
+<h2 style="margin-top:1.4rem">Priorité</h2><form method="post" action="/p/{{ pr.id }}/set" class="inline"><input type="hidden" name="action" value="priority"><select name="value" id="ap">{% for i in range(1, 6) %}<option {% if i == pr.priority %}selected{% endif %}>{{ i }}</option>{% endfor %}</select><button>Appliquer</button></form>
+<h2 style="margin-top:1.4rem">Budget (7 jours)</h2><table><tr><th>Jour</th><th>USD</th><th>Tokens in</th><th>out</th></tr>{% for d in p.budget.days %}<tr class="num"><td>{{ d.day }}</td><td>{{ d.usd }}</td><td>{{ d.tin }}</td><td>{{ d.tout }}</td></tr>{% else %}<tr><td colspan="4" class="empty">aucune dépense</td></tr>{% endfor %}</table>
+</section>
+<section class="panel"><h2>policy.yaml <small class="mut">(lecture — le CEO l’édite sur disque)</small></h2><pre>{{ p.policy }}</pre>
+<h2 style="margin-top:1.4rem">État</h2><table>{% for s in p.state %}<tr><td><code>{{ s.key }}</code></td><td>{{ s.value }}</td></tr>{% else %}<tr><td class="empty">vide</td></tr>{% endfor %}</table>
+<h2 style="margin-top:1.4rem">Zone sensible</h2>
+<div class="row"><form method="post" action="/p/{{ pr.id }}/set" class="inline"><input type="hidden" name="action" value="archive"><button class="ghost">Archiver</button></form></div>
+<details style="margin-top:.8rem"><summary class="bad">Supprimer la société…</summary>
+<form method="post" action="/p/{{ pr.id }}/set" class="row" style="margin-top:.6rem"><input type="hidden" name="action" value="delete">
+<label><span>Tapez <b>{{ pr.id }}</b> pour confirmer : agents arrêtés, sessions annulées, fichiers mis à la corbeille (var/trash)</span><input name="value" id="del-confirm" required pattern="{{ pr.id }}" autocomplete="off"></label><button class="danger">Supprimer définitivement</button></form></details>
+</section></div>
+{% endif %}
+{% endblock %}

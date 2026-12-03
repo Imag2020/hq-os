@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HQ rescue</title>
+<style>
+:root{--bg:#fff;--fg:#1d1d1f;--mut:#6b6b70;--line:#e2e2e6;--acc:#0b57d0;--bad:#b3261e;--ok:#1e7a34}
+@media (prefers-color-scheme:dark){:root{--bg:#17181a;--fg:#e8e8ea;--mut:#9a9aa2;--line:#2c2d31;--acc:#8ab4f8;--bad:#f2b8b5;--ok:#7fd18b}}
+body{background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif;margin:0;padding:1rem max(16px,3vw)}
+h1{font-size:1.15rem;margin:.2rem 0} h2{font-size:.95rem;margin:1.4rem 0 .4rem;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+table{border-collapse:collapse;width:100%} td,th{border-bottom:1px solid var(--line);padding:.3rem .4rem;text-align:left;vertical-align:top}
+.wrap{overflow-x:auto} button{font:inherit;padding:.2rem .6rem;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:6px;cursor:pointer}
+button:hover{border-color:var(--acc)} input,select,textarea{font:inherit;background:transparent;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:.25rem .4rem}
+.warn{color:var(--bad);font-weight:600} .mut{color:var(--mut)} .ok{color:var(--ok)} #msg{min-height:1.2em} code{font-size:.9em}
+</style></head><body data-hq-rescue>
+<!--BANNER-->
+<h1>HQ-OS — UI de secours</h1>
+<p class="mut">Servie par le noyau (jamais modifiable par un agent). <a href="/">WUI</a> · rafraîchie toutes les 15 s.</p>
+<p id="msg"></p>
+<div id="top"></div>
+<p><button onclick="act('pause_all')">Tout mettre en pause</button> <button onclick="act('resume_all')">Tout reprendre</button></p>
+<h2>Projets</h2><div class="wrap"><table id="projects"></table></div>
+<h2>Agents</h2><div class="wrap"><table id="agents"></table></div>
+<h2>Décisions</h2><div class="wrap"><table id="decisions"></table></div>
+<h2>Directive</h2>
+<p><select id="dproj"></select> <input id="dbody" size="60" placeholder="directive (contraignante)"> <button onclick="directive()">Envoyer</button></p>
+<h2>WUI</h2><pre id="wui" class="wrap"></pre>
+<p><button onclick="act('wui.rollback')">Rollback</button> <input id="sha" size="14" placeholder="sha"> <button onclick="deploy()">Déployer</button></p>
+<h2>50 derniers événements</h2><div class="wrap"><table id="events"></table></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(cmd,body={}){const r=await fetch('/api/kernel/'+cmd,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),credentials:'same-origin'});const j=await r.json().catch(()=>({error:'bad response'}));if(!r.ok)throw new Error(j.error||r.status);return j}
+function say(t,bad){$('msg').innerHTML='<span class="'+(bad?'warn':'ok')+'">'+esc(t)+'</span>'}
+async function act(cmd,body){try{const j=await api(cmd,body);say(j.text||'ok');load()}catch(e){say(e.message,true)}}
+function directive(){act('directive',{project:$('dproj').value,body:$('dbody').value});$('dbody').value=''}
+function deploy(){say('déploiement en cours…');act('wui.deploy',{sha:$('sha').value})}
+async function load(){
+ try{
+  const [st,pf,dec,ev,w]=await Promise.all([api('status'),api('view',{name:'portfolio'}),api('decisions'),api('view',{name:'events',limit:50}),api('wui.status')]);
+  $('top').innerHTML='Budget du jour : <b>$'+st.spent_today.toFixed(4)+'</b> / $'+pf.cap.toFixed(2)+' · décisions en attente : <b>'+pf.decisions+'</b>'+(pf.paused?' · <span class=warn>EN PAUSE GLOBALE</span>':'');
+  $('projects').innerHTML='<tr><th>projet</th><th>prio</th><th>statut</th><th>jalon</th><th>budget</th><th></th></tr>'+pf.projects.map(p=>{const m=p.milestone;return '<tr><td>'+esc(p.project.id)+'</td><td>'+p.project.priority+'</td><td>'+esc(p.project.status)+'</td><td>'+(m?esc(m.title)+' — '+m.pass+'/'+m.total:'<span class=mut>-</span>')+'</td><td>$'+p.spent.toFixed(3)+' / '+p.cap+'</td><td><button onclick="act(\'project.set\',{project:\''+p.project.id+'\',action:\''+(p.project.status==='paused'?'resume':'pause')+'\'})">'+(p.project.status==='paused'?'reprendre':'pause')+'</button></td></tr>'}).join('');
+  $('dproj').innerHTML=pf.projects.map(p=>'<option>'+esc(p.project.id)+'</option>').join('');
+  $('agents').innerHTML='<tr><th>agent</th><th>statut</th><th></th></tr>'+st.agents.map(a=>'<tr><td>'+esc(a.id)+'</td><td>'+esc(a.status)+(a.pause_reason?' <span class=mut>('+esc(a.pause_reason)+')</span>':'')+'</td><td><button onclick="act(\'agent.set\',{id:\''+a.id+'\',action:\''+(a.status==='active'?'pause':'resume')+'\'})">'+(a.status==='active'?'pause':'reprendre')+'</button></td></tr>').join('');
+  $('decisions').innerHTML=dec.decisions.length?dec.decisions.map(d=>'<tr><td>#'+d.id+' ['+esc(d.project_id)+']</td><td>'+esc(d.question)+'<br><span class=mut>reco '+esc(d.recommendation)+' · défaut '+esc(d.default_option)+' à '+esc(d.deadline)+'</span></td><td>'+JSON.parse(d.options||'[]').map(o=>'<button onclick="act(\'decide\',{id:'+d.id+',option:\''+esc(o)+'\'})">'+esc(o)+'</button>').join(' ')+'</td></tr>').join(''):'<tr><td class=mut>aucune</td></tr>';
+  $('wui').textContent=w.text;
+  $('events').innerHTML=ev.events.map(e=>'<tr><td class=mut>'+esc(e.ts)+'</td><td>'+esc(e.type)+'</td><td>'+esc(e.project_id)+'</td><td><code>'+esc((e.payload||'').slice(0,160))+'</code></td></tr>').join('');
+ }catch(e){say('API : '+e.message,true)}
+}
+load();setInterval(load,15000);
+</script></body></html>

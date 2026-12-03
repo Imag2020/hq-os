@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block title %}Chief of Staff{% endblock %}
+{% block main %}<div class="head"><div><h1>Chief of Staff</h1><div class="sub">Votre bras droit pour toute la holding : il lit le portefeuille calculé par le noyau et relaie aux chefs de projet.</div></div></div>
+<section class="panel">{% with base = '', peer = 'Chief of Staff', tid = 'cos-body', placeholder = 'Message au Chief of Staff', deeplabel = 'réflexion profonde (ds_pro)' %}{% include "chat_panel.html" %}{% endwith %}</section>
+{% endblock %}

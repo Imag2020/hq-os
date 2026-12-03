@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block title %}Session{% endblock %}
+{% block main %}{% set x = s.session %}{% set h = s.handoff %}
+<div class="head"><div><small class="mut"><a href="/">Conseil</a> / <a href="/p/{{ x.project_id }}">{{ x.project_id }}</a> / <a href="/p/{{ x.project_id }}?tab=sessions">sessions</a></small>
+<h1>{{ x.agent_id }} · {{ x.role }}{% if x.task_id %} · <a href="/p/{{ x.project_id }}/t/{{ x.task_id }}">T{{ x.task_id }}</a>{% endif %}</h1>
+<div class="row"><span class="pill {{ x.status }}">{{ x.status }}</span><small class="mut num">{{ x.model or '—' }} · {{ x.started_at|short }} → {{ x.ended_at|short or 'en cours' }} · {{ x.tokens_in }} / {{ x.tokens_out }} tokens · {{ x.cost_usd|money }} · brief {{ x.brief_tokens or '—' }} tok · contexte max {{ x.max_ctx_seen }}</small></div>
+{% if x.exit_reason %}<small class="mut">{{ x.exit_reason }}</small>{% endif %}</div>
+{% if x.status == 'running' %}<a class="btn" href="">Actualiser</a>{% endif %}</div>
+<div class="side">
+<section class="panel"><h2>Échanges avec le modèle</h2><div class="tr">{{ s.transcript|transcript }}</div></section>
+<div style="display:flex;flex-direction:column;gap:1.2rem">
+<section class="panel"><h2>Handoff</h2>{% if h %}<p><span class="pill {{ 'ok' if h.outcome == 'done' else 'warn' }}">{{ h.outcome }}</span></p><p>{{ h.summary }}</p>
+{% for k, label in [('evidence', 'Preuves'), ('next', 'Suite'), ('blockers', 'Blocages')] %}{% if h[k] %}<h2>{{ label }}</h2><ul>{% for e in h[k] %}<li>{{ e.ref ~ ' — ' ~ e.note if e is mapping else e }}</li>{% endfor %}</ul>{% endif %}{% endfor %}
+{% else %}<div class="empty">Pas encore de handoff.</div>{% endif %}</section>
+{% if s.brief %}<section class="panel"><details><summary>Brief reçu par l’agent</summary><pre style="margin-top:.6rem">{{ s.brief }}</pre></details></section>{% endif %}
+</div></div>
+{% endblock %}

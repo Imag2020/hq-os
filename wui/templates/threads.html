@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Concertations{% endblock %}
+{% block main %}<div class="head"><div><h1>Concertations</h1><div class="sub">Les agents donnent chacun une position, puis une synthèse propose directives et tâches, soumises à votre arbitrage.</div></div></div>
+<div class="side"><div>{% include "threads_list.html" %}</div>
+<section class="panel"><h2>Ouvrir une concertation entre sociétés</h2>
+<form method="post" action="/threads" style="display:flex;flex-direction:column;gap:.6rem"><input type="hidden" name="project" value="global">
+<label>Question<textarea name="question" id="gq" rows="3" required></textarea></label>
+<div style="max-height:240px;overflow:auto">{% for proj, ags in pf.all_agents|groupby('project_id') %}<div class="mut" style="margin-top:.4rem">{{ proj }}</div>{% for a in ags %}<label class="check"><input type="checkbox" name="participants" value="{{ a.id }}" id="gp-{{ a.id }}"> {{ a.name }} <small class="mut">{{ a.name|role }}</small></label>{% endfor %}{% endfor %}</div>
+<label>Échéance (h)<input type="number" name="deadline_h" id="gd" value="6" min="0.1" step="0.5"></label>
+<label class="check"><input type="checkbox" name="auto" value="1" id="ga"> appliquer sans arbitrage</label>
+<button class="primary">Ouvrir</button></form></section></div>
+{% endblock %}

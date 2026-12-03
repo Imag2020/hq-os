@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}T{{ t.data.id }}{% endblock %}
+{% block main %}{% set x = t.data %}
+<div class="head"><div><small class="mut"><a href="/">Conseil</a> / <a href="/p/{{ pid }}">{{ pid }}</a> / <a href="/p/{{ pid }}?tab=tasks">tâches</a></small><h1>T{{ x.id }} · {{ x.title }}</h1>
+<div class="row"><span class="pill {{ x.status }}">{{ x.status }}</span><span class="prio">P{{ x.priority }}</span><small class="mut">{{ x.agent_id }} · essai {{ x.attempts }}/{{ x.max_attempts }} · créée par {{ x.created_by }}</small></div></div></div>
+<div class="grid2"><section class="panel"><h2>Objectif</h2><p>{{ x.goal }}</p><h2>Définition du fini</h2><p>{{ x.dod }}</p>{% if x.review_note %}<h2>Dernière revue</h2><p>{{ x.review_note }}</p>{% endif %}{% if x.refs %}<h2>Références</h2><p class="mut">{{ x.refs }}</p>{% endif %}</section>
+<section class="panel"><h2>Sessions sur cette tâche</h2><div class="list">{% for s in sessions %}<div class="row"><span class="pill {{ s.status }}">{{ s.status }}</span><a href="/s/{{ s.id }}">{{ s.role }} · {{ (s.started_at or s.queued_at)|short }}</a><small class="mut num">{{ s.model or '' }} · {{ s.tokens_in }}/{{ s.tokens_out }} tok · {{ s.cost_usd|money }}</small></div>{% else %}<div class="empty">Aucune session encore.</div>{% endfor %}</div></section></div>
+{% endblock %}

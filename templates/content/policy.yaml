@@ -1,0 +1,20 @@
+priority: {priority}
+wip_limit: 6
+budget_usd_per_day: 0.30
+routing:            # local first; paid models only to unblock (after a failure) — tune in Ressources
+  planner: [local]
+  critic: [local]
+  executor: [local]
+  gardener: [local]
+  lead: [local]
+  unblock: [ds_flash, local]
+time_budget_min: { planner: 15, executor: 40, critic: 15, gardener: 30 }
+resources: []
+env_allow: []
+schedule:
+  planner_daily: "07:10"
+  gardener_nightly: "02:30"
+stuck_sessions: 8
+pause_after_failures: 3
+auto_advance: false
+urgent: false
